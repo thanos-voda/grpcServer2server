@@ -1,0 +1,18 @@
+# Python ignore file
+__pycache__/
+*.pyc
+env/
+venv/
+.Python
+
+# Node.js ignore file
+node_modules/
+dist/
+npm-debug.log
+yarn-error.log
+yarn-debug.log
+.DS_Store
+.vscode/
+.idea/
+*.log
+.env

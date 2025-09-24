@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package grpcserver;
+
+// Service definition
+service DataService {
+    // Unary RPC - returns a single response
+    rpc GetOneOffData(OneOffRequest) returns (OneOffResponse);
+    
+    // Server streaming RPC - returns a stream of data chunks
+    rpc GetStreamingData(StreamingRequest) returns (stream StreamingResponse);
+}
+
+// Request message for one-off data
+message OneOffRequest {
+    // Empty for now, can be extended later
+}
+
+// Response message for one-off data
+message OneOffResponse {
+    string foo = 1;
+    string status = 2;
+    int32 statusCode = 3;
+}
+
+// Request message for streaming data
+message StreamingRequest {
+    // Empty for now, can be extended later
+}
+
+// Response message for streaming data
+message StreamingResponse {
+    string data = 1;
+    int64 timestamp = 2;
+    int32 chunk_number = 3;
+}
