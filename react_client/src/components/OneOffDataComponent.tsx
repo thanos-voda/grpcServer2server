@@ -16,7 +16,7 @@ const OneOffDataComponent: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<OneOffResponse | null>(null);
   const [error, setError] = useState<string>('');
-  const [inputValue, setInputValue] = useState<string>('');
+
 
   const fetchOneOffData = async () => {
     setLoading(true);
@@ -47,18 +47,7 @@ const OneOffDataComponent: React.FC = () => {
       <h2>📦 One-Off Data Endpoint</h2>
       <p>This endpoint calls the unary gRPC method and returns a single response.</p>
       
-      <div className="input-group">
-        <label htmlFor="oneoff-input">
-          Input (optional - this endpoint doesn't use input, but you can type anything):
-        </label>
-        <input
-          id="oneoff-input"
-          type="text"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          placeholder="Type anything here (not sent to server)..."
-        />
-      </div>
+
 
       <div>
         <button 
@@ -84,7 +73,7 @@ const OneOffDataComponent: React.FC = () => {
         
         {loading && (
           <div className="loading">
-            🔄 Calling gRPC server via REST proxy...
+            🔄 Loading...
           </div>
         )}
 
@@ -108,7 +97,7 @@ const OneOffDataComponent: React.FC = () => {
 
         {!loading && !response && !error && (
           <div style={{ color: '#666', fontStyle: 'italic' }}>
-            Click the button above to fetch data from the gRPC server
+            Click the button to fetch data
           </div>
         )}
       </div>

@@ -13,9 +13,6 @@ const GRPC_SERVER_ADDRESS = 'localhost:50051';
 // REST server configuration
 const REST_PORT = 3001;
 
-/**
- * Utility function to convert BigInt values to strings for JSON serialization
- */
 function serializeBigInt(obj: any): any {
   return JSON.parse(JSON.stringify(obj, (key, value) =>
     typeof value === 'bigint' ? value.toString() : value
@@ -27,25 +24,19 @@ class TypeSafeGrpcClient {
   private transport: GrpcTransport;
 
   constructor() {
-    // Create gRPC transport with proper credentials
     this.transport = new GrpcTransport({
       host: GRPC_SERVER_ADDRESS,
       channelCredentials: ChannelCredentials.createInsecure(),
     });
-
-    // Create typed client
     this.client = new DataServiceClient(this.transport);
   }
 
-  /**
-   * Call the unary RPC endpoint with full type safety
-   */
   async getOneOffData(): Promise<any> {
     try {
-      const request: OneOffRequest = {}; // Fully typed request
+      const request: OneOffRequest = {};
       const { response } = await this.client.getOneOffData(request);
       
-      console.log('✅ Typed GetOneOffData Response:', response);
+      console.log('✅ GetOneOffData Response:', response);
       return {
         foo: response.foo,
         status: response.status,
@@ -57,26 +48,21 @@ class TypeSafeGrpcClient {
     }
   }
 
-  /**
-   * Call the streaming RPC endpoint with full type safety
-   */
   async* getStreamingData(cancelCallback?: () => boolean) {
     try {
-      const request: StreamingRequest = {}; // Fully typed request
+      const request: StreamingRequest = {};
       const streamingCall = this.client.getStreamingData(request);
       
       for await (const response of streamingCall.responses) {
-        // Check for cancellation before yielding each response
         if (cancelCallback && cancelCallback()) {
-          console.log('📦 Stream cancelled via callback');
+          console.log('📦 Stream cancelled');
           break;
         }
         
-        console.log('📦 Typed stream chunk:', response);
-        // Convert BigInt values to serializable format
+        console.log('📦 Stream chunk:', response);
         yield {
           data: response.data,
-          timestamp: response.timestamp.toString(), // Convert BigInt to string
+          timestamp: response.timestamp.toString(),
           chunk_number: response.chunkNumber
         };
       }
@@ -86,9 +72,6 @@ class TypeSafeGrpcClient {
     }
   }
 
-  /**
-   * Close the client connection
-   */
   close(): void {
     this.transport.close();
   }
@@ -114,16 +97,12 @@ class RestProxyServer {
   }
 
   private setupMiddleware(): void {
-    // Enable CORS for all routes
     this.app.use(cors({
       origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
       credentials: true
     }));
     
-    // Parse JSON bodies
     this.app.use(express.json());
-    
-    // Logging middleware
     this.app.use((req, res, next) => {
       console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
       next();
@@ -131,7 +110,6 @@ class RestProxyServer {
   }
 
   private setupRoutes(): void {
-    // CORS preflight handler
     this.app.options('*', (req, res) => {
       res.header('Access-Control-Allow-Origin', '*');
       res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -139,22 +117,19 @@ class RestProxyServer {
       res.sendStatus(200);
     });
 
-    // Health check endpoint
     this.app.get('/health', (req, res) => {
       res.json({ status: 'OK', timestamp: new Date().toISOString() });
     });
 
-    // Unary endpoint - Get one-off data with full type safety
     this.app.get('/api/one-off', async (req, res) => {
       try {
-        console.log('🚀 REST: Calling typed GetOneOffData endpoint');
+        console.log('🚀 Calling GetOneOffData endpoint');
         const result = await this.grpcClient.getOneOffData();
         const responseData = {
           success: true,
           data: result,
           timestamp: new Date().toISOString()
         };
-        // Use serializeBigInt to safely handle any BigInt values
         res.json(serializeBigInt(responseData));
       } catch (error: any) {
         console.error('❌ REST: Error in typed GetOneOffData:', error);
@@ -166,12 +141,9 @@ class RestProxyServer {
       }
     });
 
-    // Streaming endpoint - Server-Sent Events with type safety
     this.app.get('/api/streaming', async (req, res) => {
       try {
-        console.log('🚀 REST: Starting typed streaming endpoint');
-        
-        // Set up Server-Sent Events
+        console.log('🚀 Starting streaming endpoint');
         res.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',
@@ -231,10 +203,9 @@ class RestProxyServer {
       }
     });
 
-    // WebSocket streaming endpoint - triggers gRPC stream and sends via WebSocket
     this.app.post('/api/websocket-stream', async (req, res) => {
       try {
-        console.log('🚀 REST: Starting WebSocket stream via HTTP trigger');
+        console.log('🚀 Starting WebSocket stream');
         
         if (this.connectedClients.size === 0) {
           return res.status(400).json({
@@ -265,12 +236,10 @@ class RestProxyServer {
       }
     });
 
-    // Stop WebSocket streaming endpoint
     this.app.post('/api/stop-websocket-stream', async (req, res) => {
       try {
-        console.log('🛑 REST: Stopping WebSocket stream via HTTP trigger');
+        console.log('🛑 Stopping WebSocket stream');
         
-        // Stop any active streaming
         this.stopAllWebSocketStreaming();
 
         res.json({
@@ -290,7 +259,6 @@ class RestProxyServer {
       }
     });
 
-    // 404 handler
     this.app.use('*', (req, res) => {
       res.status(404).json({
         success: false,
@@ -313,7 +281,6 @@ class RestProxyServer {
       console.log('🔌 WebSocket client connected');
       this.connectedClients.add(ws);
 
-      // Send welcome message
       ws.send(JSON.stringify({
         type: 'connected',
         message: 'WebSocket connection established',

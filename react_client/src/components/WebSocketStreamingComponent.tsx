@@ -21,7 +21,6 @@ const WebSocketStreamingComponent: React.FC = () => {
   const [error, setError] = useState<string>('');
   const wsRef = useRef<WebSocket | null>(null);
 
-  // Auto-connect to WebSocket on component mount
   useEffect(() => {
     connectWebSocket();
     return () => {
@@ -45,9 +44,6 @@ const WebSocketStreamingComponent: React.FC = () => {
     wsRef.current.onmessage = (event) => {
       try {
         const message: WebSocketMessage = JSON.parse(event.data);
-        console.log('📨 WebSocket message received:', message);
-
-        // Handle different message types
         switch (message.type) {
           case 'stream_data':
             if (message.data) {

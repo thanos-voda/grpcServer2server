@@ -1,7 +1,6 @@
 version: '3.8'
 
 services:
-  # Python gRPC Server
   grpc-server:
     build:
       context: ./grpc_server
@@ -19,14 +18,13 @@ services:
       retries: 3
       start_period: 30s
 
-  # TypeScript REST Proxy Server
   rest-proxy:
     build:
       context: ./rest_proxy
       dockerfile: Dockerfile
     ports:
-      - "3001:3001"  # HTTP REST endpoints
-      - "8080:8080"  # WebSocket server
+      - "3001:3001"
+      - "8080:8080"
     networks:
       - grpc-network
     depends_on:
@@ -42,7 +40,6 @@ services:
       retries: 3
       start_period: 30s
 
-  # React Frontend Client
   react-client:
     build:
       context: ./react_client

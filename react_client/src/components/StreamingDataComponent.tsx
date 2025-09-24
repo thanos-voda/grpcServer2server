@@ -18,7 +18,7 @@ const StreamingDataComponent: React.FC = () => {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamItems, setStreamItems] = useState<StreamEvent[]>([]);
   const [error, setError] = useState<string>('');
-  const [inputValue, setInputValue] = useState<string>('Stream request');
+
   const eventSourceRef = useRef<EventSource | null>(null);
 
   const startStreaming = () => {
@@ -28,9 +28,7 @@ const StreamingDataComponent: React.FC = () => {
     setError('');
     setStreamItems([]);
 
-    console.log('🚀 Starting stream...');
-    
-    // Create EventSource for Server-Sent Events
+
     const eventSource = new EventSource('/api/streaming');
     eventSourceRef.current = eventSource;
 
@@ -41,9 +39,7 @@ const StreamingDataComponent: React.FC = () => {
     eventSource.onmessage = (event) => {
       try {
         const streamEvent: StreamEvent = JSON.parse(event.data);
-        console.log('📦 Received stream event:', streamEvent);
-        
-        setStreamItems(prev => [streamEvent, ...prev].slice(0, 50)); // Keep last 50 items
+        setStreamItems(prev => [streamEvent, ...prev].slice(0, 50));
       } catch (err) {
         console.error('❌ Error parsing stream data:', err);
       }
@@ -59,7 +55,7 @@ const StreamingDataComponent: React.FC = () => {
   const stopStreaming = () => {
     if (!isStreaming) return;
 
-    console.log('🛑 Stopping stream...');
+
     
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
@@ -100,7 +96,7 @@ const StreamingDataComponent: React.FC = () => {
             'connected'
           }`}></span>
           {item.type.toUpperCase()} - {new Date(item.timestamp).toLocaleTimeString()}
-          {isDataEvent && ` (Chunk #${item.data.chunk_number})`}
+          {isDataEvent && ` (Chunk #${item.data?.chunk_number})`}
         </div>
         
         {isConnectedEvent && (
@@ -111,9 +107,9 @@ const StreamingDataComponent: React.FC = () => {
         
         {isDataEvent && (
           <div className="stream-data">
-            <strong>Data:</strong> {item.data.data}<br/>
-            <strong>Server Timestamp:</strong> {new Date(item.data.timestamp).toLocaleString()}<br/>
-            <strong>Chunk Number:</strong> {item.data.chunk_number}
+            <strong>Data:</strong> {item.data?.data}<br/>
+            <strong>Server Timestamp:</strong> {item.data?.timestamp ? new Date(item.data.timestamp).toLocaleString() : 'N/A'}<br/>
+            <strong>Chunk Number:</strong> {item.data?.chunk_number}
           </div>
         )}
         
@@ -131,18 +127,7 @@ const StreamingDataComponent: React.FC = () => {
       <h2>📡 Streaming Data Endpoint</h2>
       <p>This endpoint calls the streaming gRPC method and displays real-time data chunks.</p>
       
-      <div className="input-group">
-        <label htmlFor="streaming-input">
-          Input (optional - this endpoint doesn't use input, but you can type anything):
-        </label>
-        <input
-          id="streaming-input"
-          type="text"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          placeholder="Type anything here (not sent to server)..."
-        />
-      </div>
+
 
       <div style={{ marginBottom: '16px' }}>
         <button 
