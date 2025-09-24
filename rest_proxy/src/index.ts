@@ -4,6 +4,8 @@ import { OneOffRequest, StreamingRequest } from '../generated/service';
 import express from 'express';
 import cors from 'cors';
 import { ChannelCredentials } from '@grpc/grpc-js';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createServer } from 'http';
 
 // gRPC server address
 const GRPC_SERVER_ADDRESS = 'localhost:50051';
@@ -58,12 +60,18 @@ class TypeSafeGrpcClient {
   /**
    * Call the streaming RPC endpoint with full type safety
    */
-  async* getStreamingData() {
+  async* getStreamingData(cancelCallback?: () => boolean) {
     try {
       const request: StreamingRequest = {}; // Fully typed request
       const streamingCall = this.client.getStreamingData(request);
       
       for await (const response of streamingCall.responses) {
+        // Check for cancellation before yielding each response
+        if (cancelCallback && cancelCallback()) {
+          console.log('📦 Stream cancelled via callback');
+          break;
+        }
+        
         console.log('📦 Typed stream chunk:', response);
         // Convert BigInt values to serializable format
         yield {
@@ -88,11 +96,19 @@ class TypeSafeGrpcClient {
 
 class RestProxyServer {
   private app: express.Application;
+  private server: any;
+  private wss!: WebSocketServer; // Definite assignment assertion
   private grpcClient: TypeSafeGrpcClient;
+  private connectedClients: Set<WebSocket> = new Set();
+  private activeStreamGenerator: AsyncGenerator | null = null;
+  private isStreamingActive: boolean = false;
+  private shouldStopStreaming: boolean = false;
 
   constructor() {
     this.app = express();
+    this.server = createServer(this.app);
     this.grpcClient = new TypeSafeGrpcClient();
+    this.setupWebSocket();
     this.setupMiddleware();
     this.setupRoutes();
   }
@@ -215,6 +231,65 @@ class RestProxyServer {
       }
     });
 
+    // WebSocket streaming endpoint - triggers gRPC stream and sends via WebSocket
+    this.app.post('/api/websocket-stream', async (req, res) => {
+      try {
+        console.log('🚀 REST: Starting WebSocket stream via HTTP trigger');
+        
+        if (this.connectedClients.size === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'No WebSocket clients connected',
+            timestamp: new Date().toISOString()
+          });
+        }
+
+        // Send confirmation to HTTP client
+        res.json({
+          success: true,
+          message: 'WebSocket streaming started',
+          connectedClients: this.connectedClients.size,
+          timestamp: new Date().toISOString()
+        });
+
+        // Start streaming to all connected WebSocket clients
+        this.startWebSocketStreaming();
+
+      } catch (error: any) {
+        console.error('❌ REST: Error starting WebSocket stream:', error);
+        res.status(500).json({
+          success: false,
+          error: error.message || 'Internal server error',
+          timestamp: new Date().toISOString()
+        });
+      }
+    });
+
+    // Stop WebSocket streaming endpoint
+    this.app.post('/api/stop-websocket-stream', async (req, res) => {
+      try {
+        console.log('🛑 REST: Stopping WebSocket stream via HTTP trigger');
+        
+        // Stop any active streaming
+        this.stopAllWebSocketStreaming();
+
+        res.json({
+          success: true,
+          message: 'WebSocket streaming stopped',
+          connectedClients: this.connectedClients.size,
+          timestamp: new Date().toISOString()
+        });
+
+      } catch (error: any) {
+        console.error('❌ REST: Error stopping WebSocket stream:', error);
+        res.status(500).json({
+          success: false,
+          error: error.message || 'Internal server error',
+          timestamp: new Date().toISOString()
+        });
+      }
+    });
+
     // 404 handler
     this.app.use('*', (req, res) => {
       res.status(404).json({
@@ -223,22 +298,167 @@ class RestProxyServer {
         availableEndpoints: [
           'GET /health',
           'GET /api/one-off',
-          'GET /api/streaming'
+          'GET /api/streaming',
+          'POST /api/websocket-stream',
+          'POST /api/stop-websocket-stream'
         ]
       });
     });
   }
 
+  private setupWebSocket(): void {
+    this.wss = new WebSocketServer({ port: 8080 });
+
+    this.wss.on('connection', (ws: WebSocket) => {
+      console.log('🔌 WebSocket client connected');
+      this.connectedClients.add(ws);
+
+      // Send welcome message
+      ws.send(JSON.stringify({
+        type: 'connected',
+        message: 'WebSocket connection established',
+        timestamp: new Date().toISOString()
+      }));
+
+      ws.on('close', () => {
+        console.log('🔌 WebSocket client disconnected');
+        this.connectedClients.delete(ws);
+      });
+
+      ws.on('error', (error: Error) => {
+        console.error('❌ WebSocket error:', error);
+        this.connectedClients.delete(ws);
+      });
+    });
+
+    console.log('🔌 WebSocket server started on port 8080');
+  }
+
+  private async startWebSocketStreaming(): Promise<void> {
+    if (this.isStreamingActive) {
+      console.log('⚠️ Stream already active, ignoring start request');
+      return;
+    }
+
+    // Reset stop flag and set streaming active
+    this.shouldStopStreaming = false;
+    this.isStreamingActive = true;
+
+    try {
+      console.log('📡 Starting gRPC stream for WebSocket clients');
+
+      // Notify all clients that streaming is starting
+      this.broadcastToClients({
+        type: 'stream_started',
+        message: 'gRPC streaming initiated',
+        timestamp: new Date().toISOString()
+      });
+
+      // Get the stream generator with cancellation callback
+      this.activeStreamGenerator = this.grpcClient.getStreamingData(() => this.shouldStopStreaming);
+
+      // Stream data from gRPC and broadcast to all WebSocket clients
+      for await (const chunk of this.activeStreamGenerator) {
+        // Double-check if streaming was cancelled (redundant but safe)
+        if (this.shouldStopStreaming) {
+          console.log('🛑 Stream cancelled by stop request');
+          break;
+        }
+
+        const message = {
+          type: 'stream_data',
+          data: chunk,
+          timestamp: new Date().toISOString()
+        };
+
+        this.broadcastToClients(serializeBigInt(message));
+      }
+
+      // Notify clients that stream ended (if not cancelled)
+      if (!this.shouldStopStreaming) {
+        this.broadcastToClients({
+          type: 'stream_ended',
+          message: 'gRPC stream completed',
+          timestamp: new Date().toISOString()
+        });
+      }
+
+    } catch (error: any) {
+      console.error('❌ WebSocket streaming error:', error);
+      this.broadcastToClients({
+        type: 'stream_error',
+        error: error.message || 'Streaming error',
+        timestamp: new Date().toISOString()
+      });
+    } finally {
+      // Clean up
+      this.isStreamingActive = false;
+      this.shouldStopStreaming = false;
+      
+      // Try to close the generator if it exists
+      if (this.activeStreamGenerator) {
+        try {
+          await this.activeStreamGenerator.return?.(undefined);
+        } catch (closeError) {
+          console.log('⚠️ Error closing stream generator:', closeError);
+        }
+        this.activeStreamGenerator = null;
+      }
+    }
+  }
+
+  private stopAllWebSocketStreaming(): void {
+    if (!this.isStreamingActive) {
+      console.log('⚠️ No active stream to stop');
+      return;
+    }
+
+    console.log('🛑 Stopping active WebSocket stream');
+    
+    // Set the stop flag to break the streaming loop
+    this.shouldStopStreaming = true;
+    
+    // Notify clients that streaming was stopped
+    this.broadcastToClients({
+      type: 'stream_stopped',
+      message: 'Streaming stopped by user request',
+      timestamp: new Date().toISOString()
+    });
+
+    // Try to close the generator if it exists
+    if (this.activeStreamGenerator) {
+      try {
+        this.activeStreamGenerator.return?.(undefined);
+      } catch (closeError) {
+        console.log('⚠️ Error closing stream generator:', closeError);
+      }
+    }
+  }
+
+  private broadcastToClients(message: any): void {
+    const messageStr = JSON.stringify(message);
+    this.connectedClients.forEach(ws => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(messageStr);
+      }
+    });
+  }
+
   public start(): void {
-    this.app.listen(REST_PORT, () => {
+    this.server.listen(REST_PORT, () => {
       console.log(`🌐 TypeSafe REST Proxy Server started on http://localhost:${REST_PORT}`);
+      console.log(`🔌 WebSocket Server available at ws://localhost:8080`);
       console.log(`📡 Proxying gRPC calls to ${GRPC_SERVER_ADDRESS} with full TypeScript support`);
       console.log('');
       console.log('Available endpoints:');
       console.log(`  • GET  http://localhost:${REST_PORT}/health`);
       console.log(`  • GET  http://localhost:${REST_PORT}/api/one-off`);
-      console.log(`  • GET  http://localhost:${REST_PORT}/api/streaming`);
+      console.log(`  • GET  http://localhost:${REST_PORT}/api/streaming (SSE)`);
+      console.log(`  • POST http://localhost:${REST_PORT}/api/websocket-stream (start)`);
+      console.log(`  • POST http://localhost:${REST_PORT}/api/stop-websocket-stream (stop)`);
+      console.log(`  • WS   ws://localhost:8080 (WebSocket)`);
       console.log('');
+      console.log('💡 WebSocket Flow: Connect to WS → POST to start → POST to stop → Receive data via WS');
       console.log('💡 All protobuf types are fully type-safe with IntelliSense support!');
     });
   }

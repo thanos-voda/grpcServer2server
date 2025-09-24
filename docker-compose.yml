@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  # Python gRPC Server
+  grpc-server:
+    build:
+      context: ./grpc_server
+      dockerfile: Dockerfile
+    ports:
+      - "50051:50051"
+    networks:
+      - grpc-network
+    environment:
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import grpc; import grpc_health.v1.health_pb2_grpc as health_grpc; import grpc_health.v1.health_pb2 as health_pb2; channel = grpc.insecure_channel('localhost:50051'); stub = health_grpc.HealthStub(channel); stub.Check(health_pb2.HealthCheckRequest())"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # TypeScript REST Proxy Server
+  rest-proxy:
+    build:
+      context: ./rest_proxy
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"  # HTTP REST endpoints
+      - "8080:8080"  # WebSocket server
+    networks:
+      - grpc-network
+    depends_on:
+      grpc-server:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - GRPC_SERVER_ADDRESS=grpc-server:50051
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # React Frontend Client
+  react-client:
+    build:
+      context: ./react_client
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    networks:
+      - grpc-network
+    depends_on:
+      rest-proxy:
+        condition: service_healthy
+    environment:
+      - REACT_APP_REST_PROXY_URL=http://localhost:3001
+      - REACT_APP_WEBSOCKET_URL=ws://localhost:8080
+
+networks:
+  grpc-network:
+    driver: bridge
+
+volumes:
+  node_modules_rest_proxy:
+  node_modules_react_client:

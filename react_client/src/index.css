@@ -164,6 +164,31 @@ code {
   background: #f8f9fa;
 }
 
+.connection-status {
+  margin: 16px 0;
+  padding: 12px;
+  background-color: #f8f9fa;
+  border-radius: 4px;
+  border-left: 4px solid #007bff;
+}
+
+.connection-status .status {
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.connection-status .status.connected {
+  color: #28a745;
+}
+
+.connection-status .status.connecting {
+  color: #ffc107;
+}
+
+.connection-status .status.disconnected {
+  color: #dc3545;
+}
+
 .status-indicator {
   display: inline-block;
   width: 10px;

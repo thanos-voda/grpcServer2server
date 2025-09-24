@@ -1,5 +1,6 @@
 import OneOffDataComponent from './components/OneOffDataComponent';
 import StreamingDataComponent from './components/StreamingDataComponent';
+import WebSocketStreamingComponent from './components/WebSocketStreamingComponent';
 import DebugComponent from './components/DebugComponent';
 
 function App() {
@@ -13,6 +14,7 @@ function App() {
       <DebugComponent />
       <OneOffDataComponent />
       <StreamingDataComponent />
+      <WebSocketStreamingComponent />
 
       <footer style={{ textAlign: 'center', marginTop: '40px', color: '#666' }}>
         <p>
